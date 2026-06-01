@@ -4,9 +4,18 @@ import { Moon, Signal, Wifi, Battery, ChevronLeft, ChevronRight, User, MoreHoriz
 import { CurrentTime, ToggleSwitch, useCurrentTime } from '../components';
 import { AppDB } from '../db';
 
-const ChatSettingsScreen = ({ onBack, friend, onSetRemark, onSetWallpaper }: { onBack: () => void, friend: any, onSetRemark?: (remark: string) => void, onSetWallpaper?: (wp: string) => void, key?: React.Key }) => {
+const ChatSettingsScreen = ({ onBack, friend, onSetRemark, onSetWallpaper, onClearChat }: { onBack: () => void, friend: any, onSetRemark?: (remark: string) => void, onSetWallpaper?: (wp: string) => void, onClearChat?: () => void, key?: React.Key }) => {
   const [showRemarkModal, setShowRemarkModal] = useState(false);
   const [remarkInput, setRemarkInput] = useState(friend.wechat_remark || '');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  
+  const confirmDeleteChat = () => {
+    if (navigator.vibrate) {
+      navigator.vibrate(50);
+    }
+    setShowDeleteConfirm(true);
+  };
+
 
   const [showWallpaperModal, setShowWallpaperModal] = useState(false);
   const [wallpaperType, setWallpaperType] = useState<'url' | 'local'>('url');
@@ -394,10 +403,60 @@ const updateSetting = async (key: string, value: any) => {
             </div>
           </div>
         </div>
+
+        <div 
+          id="delete-chat-item"
+          onClick={confirmDeleteChat}
+          className="bg-white border border-gray-100 shadow-[0_1px_2px_rgba(0,0,0,0.02)] flex items-center justify-between px-4 min-h-[60px] active:bg-red-50 cursor-pointer rounded-[12px] mt-4 mb-8 settings-item settings-item-danger"
+        >
+          <span className="text-[16px] text-[#ee0a24] font-medium leading-none">清空聊天记录与心声</span>
+          <ChevronRight size={18} className="text-[#ee0a24]" />
+        </div>
       </div>
     </motion.div>
     
     <AnimatePresence>
+      {showDeleteConfirm && (
+        <>
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowDeleteConfirm(false)}
+            className="fixed inset-0 bg-black/40 z-[100]"
+          />
+          <motion.div 
+            initial={{ opacity: 0, scale: 0.95, y: -20, x: '-50%' }}
+            animate={{ opacity: 1, scale: 1, y: '-50%', x: '-50%' }}
+            exit={{ opacity: 0, scale: 0.95, y: -20, x: '-50%' }}
+            className="fixed top-1/2 left-1/2 w-[80%] bg-white rounded-[12px] z-[110] flex flex-col overflow-hidden"
+          >
+            <div className="p-6 pb-5 text-center">
+              <div className="text-[17px] font-medium text-gray-900 mb-2">清空聊天记录</div>
+              <div className="text-[15px] text-gray-500">确认清空所有聊天记录与心声？此操作不可恢复。</div>
+            </div>
+            
+            <div className="flex border-t border-gray-100">
+              <button 
+                onClick={() => setShowDeleteConfirm(false)}
+                className="flex-1 py-3.5 text-[16px] font-medium text-gray-900 active:bg-gray-50 transition-colors border-r border-gray-100"
+              >
+                取消
+              </button>
+              <button 
+                onClick={() => {
+                  if (onClearChat) onClearChat();
+                  setShowDeleteConfirm(false);
+                }}
+                className="flex-1 py-3.5 text-[16px] font-medium text-[#ee0a24] active:bg-red-50 transition-colors"
+              >
+                清空
+              </button>
+            </div>
+          </motion.div>
+        </>
+      )}
+
       {showRemarkModal && (
         <>
           <motion.div 
@@ -551,7 +610,7 @@ const updateSetting = async (key: string, value: any) => {
   );
 };
 
-const ChatScreen = ({ friend, myAvatar, messages, onSendMessage, onBack, onSetRemark, onDeleteMessages, onEditMessage, walletBalance, setWalletBalance, bankCards, setBankCards }: { friend: any, myAvatar?: string, messages: any[], onSendMessage: (msg: string, msgType?: string, recalledContent?: string) => void, onBack: () => void, onSetRemark?: (remark: string) => void, onDeleteMessages?: (messageIds: number[]) => void, onEditMessage?: (msgId: number, text: string) => void, walletBalance: number, setWalletBalance: (v: number) => void, bankCards: any[], setBankCards: (cards: any[]) => void }) => {
+const ChatScreen = ({ friend, myAvatar, messages, onSendMessage, onBack, onSetRemark, onDeleteMessages, onEditMessage, walletBalance, setWalletBalance, bankCards, setBankCards, onClearChat, onTriggerAI }: { friend: any, myAvatar?: string, messages: any[], onSendMessage: (msg: string, msgType?: string, recalledContent?: string) => void, onBack: () => void, onSetRemark?: (remark: string) => void, onDeleteMessages?: (messageIds: number[]) => void, onEditMessage?: (msgId: number, text: string) => void, walletBalance: number, setWalletBalance: (v: number) => void, bankCards: any[], setBankCards: (cards: any[]) => void, onClearChat?: () => void, onTriggerAI?: () => void }) => {
   const [inputText, setInputText] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [actionMenuMsg, setActionMenuMsg] = useState<any | null>(null);
@@ -1102,7 +1161,12 @@ const ChatScreen = ({ friend, myAvatar, messages, onSendMessage, onBack, onSetRe
               className="w-full text-[15px] bg-transparent outline-none resize-none leading-[24px]"
             />
           </div>
-          <button className="text-gray-500 shrink-0 mb-1 p-1">
+          <button 
+            className="text-gray-500 shrink-0 mb-1 p-1 active:scale-95 transition-transform"
+            onClick={() => {
+              if (onTriggerAI) onTriggerAI();
+            }}
+          >
              <Heart size={26} strokeWidth={1.5} />
           </button>
           <button 
@@ -1138,6 +1202,10 @@ const ChatScreen = ({ friend, myAvatar, messages, onSendMessage, onBack, onSetRe
           onBack={() => setShowSettings(false)} 
           onSetRemark={(remark) => onSetRemark && onSetRemark(remark)}
           onSetWallpaper={handleSetWallpaper}
+          onClearChat={() => {
+            if (onClearChat) onClearChat();
+            setShowSettings(false);
+          }}
         />
       )}
     </AnimatePresence>
@@ -1584,7 +1652,9 @@ const WechatScreen = ({
   onOpenMyProfile,
   onSetRemark,
   onDeleteMessages,
-  onEditMessage
+  onEditMessage,
+  onClearChat,
+  onTriggerAI
 }: { 
   onBack: () => void;
   requests: any[];
@@ -1599,6 +1669,8 @@ const WechatScreen = ({
   onSetRemark?: (friendId: string, remark: string) => void;
   onDeleteMessages?: (friendId: string, messageIds: number[]) => void;
   onEditMessage?: (friendId: string, msgId: number, newText: string) => void;
+  onClearChat?: (friendId: string) => void;
+  onTriggerAI?: (friendId: string) => void;
   key?: React.Key;
 }) => {
   const [showPayScreen, setShowPayScreen] = useState(false);
@@ -1991,6 +2063,13 @@ const WechatScreen = ({
             setWalletBalance={setWalletBalance}
             bankCards={bankCards}
             setBankCards={setBankCards}
+            onClearChat={() => {
+              if (onClearChat) onClearChat(activeChatFriend.id);
+              setActiveChatFriend(null);
+            }}
+            onTriggerAI={() => {
+              if (onTriggerAI) onTriggerAI(activeChatFriend.id);
+            }}
           />
         )}
       </AnimatePresence>

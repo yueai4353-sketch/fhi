@@ -7,6 +7,7 @@ import { WechatApp as WechatScreen } from './apps/WechatApp';
 import { HuajiApp as HuajiScreen } from './apps/HuajiApp';
 import { CreatePersonaApp as CreatePersonaScreen } from './apps/CreatePersonaApp';
 import { WorldbookApp as WorldbookScreen } from './apps/WorldbookApp';
+import { buildFullAIContext } from './utils/aiContext';
 import { BackgroundLines, IconChat, AppIcon, CurrentTime } from './components';
 import {
   Camera,
@@ -109,6 +110,51 @@ export default function App() {
     setTimeout(() => setGlobalToast(''), 2500);
   };
 
+  const handleTriggerAI = async (friendId: string) => {
+    const friend = personas.find(p => p.id === friendId) || wechatFriends.find(f => f.id === friendId);
+    if (!friend) return;
+    const msgs = wechatChats[friendId] || [];
+    
+    // 取最近10条消息
+    const recentMessages = msgs.slice(-10);
+    const context = await buildFullAIContext(friend, friendId, myProfile, recentMessages);
+    if (!context) return;
+    
+    showGlobalToast('AI 正在思考...');
+    try {
+      const formattedHistory = recentMessages.map(msg => `${msg.isMe ? myProfile?.name || '我' : friend.name}: ${msg.text}`).join('\n');
+      const prompt = `${context.aiPersonaInfo}\n\n${context.userPersonaInfo}\n\n【最近聊天记录】\n${formattedHistory}\n\n请不要包含"对方："这种前缀，直接输出你（作为${friend.name}）的回复内容。`;
+      
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt })
+      });
+      const data = await response.json();
+      
+      if (data.text) {
+        const ts = Date.now();
+        ChatDB.messages.add({
+          contactId: friendId,
+          fullTimestamp: ts,
+          text: data.text,
+          isMe: false,
+          msgType: 'text'
+        }).then((newId) => {
+          setWechatChats(prev => {
+            const currentMsgs = prev[friendId] || [];
+            return { ...prev, [friendId]: [...currentMsgs, { id: newId, text: data.text, isMe: false, timestamp: ts, msgType: 'text' }] };
+          });
+        }).catch(err => console.error("Failed to save AI message", err));
+      } else {
+        showGlobalToast('AI 回复为空或失败');
+      }
+    } catch (err) {
+      console.error(err);
+      showGlobalToast('AI 接口调用失败');
+    }
+  };
+
   const handleCreatePersonaSave = (persona: any, sendReq: boolean) => {
     setPersonas(prev => {
       const existing = prev.find(p => p.id === persona.id);
@@ -157,7 +203,7 @@ export default function App() {
       )}
 
       {/* OS Container */}
-      <div className="relative w-full max-w-[420px] h-full flex flex-col bg-gradient-to-b from-[#fdfcfc] via-[#FFF0F5] to-[#f8f9fa] overflow-hidden shadow-[0_0_40px_rgba(0,0,0,0.05)] sm:border-x sm:border-white">
+      <div className="relative w-full max-w-[420px] h-full sm:h-[850px] sm:max-h-[min(850px,100vh-40px)] sm:my-auto sm:rounded-[40px] flex flex-col bg-gradient-to-b from-[#fdfcfc] via-[#FFF0F5] to-[#f8f9fa] overflow-hidden shadow-[0_0_40px_rgba(0,0,0,0.05)] sm:border sm:border-gray-200/50">
         
         <AnimatePresence>
           {currentScreen === 'settings' && (
@@ -173,6 +219,7 @@ export default function App() {
               personas={personas}
               myProfile={myProfile}
               onOpenMyProfile={() => setCurrentScreen('my_profile')}
+              onTriggerAI={handleTriggerAI}
               onSendMessage={(friendId, text, isMe, msgType, recalledContent) => {
                 const ts = Date.now();
                 ChatDB.messages.add({
@@ -224,6 +271,21 @@ export default function App() {
                   });
                 }).catch(err => console.error("Failed to edit message", err));
               }}
+              onClearChat={(friendId) => {
+                ChatDB.messages.where('contactId').equals(friendId).delete().then(() => {
+                  ChatDB.memories.where('contactId').equals(friendId).delete().then(() => {
+                    setWechatChats(prev => {
+                      const newChats = { ...prev };
+                      delete newChats[friendId];
+                      return newChats;
+                    });
+                    showGlobalToast('已清空');
+                  });
+                }).catch(err => {
+                  console.error("Failed to clear chat", err);
+                  showGlobalToast('清理失败');
+                });
+              }}
             />
           )}
           {currentScreen === 'huaji' && (
@@ -256,11 +318,11 @@ export default function App() {
 
         <BackgroundLines />
 
-        {/* Scrollable Screen Content */}
-        <div className="flex-1 w-full overflow-y-auto no-scrollbar relative z-10 flex flex-col">
+        {/* Desktop Screen Content (Type A: Fixed, No Scroll) */}
+        <div className="flex-1 w-full relative z-10 flex flex-col overflow-hidden">
           
           {/* Status Bar */}
-          <div className="flex justify-between items-center px-7 pt-4 text-[13px] font-medium text-gray-800">
+          <div className="flex justify-between items-center px-7 pt-[2vh] text-[13px] font-medium text-gray-800 flex-shrink-0">
             <div className="flex items-center">
               <CurrentTime /> <Moon size={11} className="ml-1 opacity-80" fill="currentColor" strokeWidth={1} />
             </div>
@@ -271,103 +333,120 @@ export default function App() {
             </div>
           </div>
 
-          {/* Quick Access Top Box */}
-          <div className="mx-6 mt-6 opacity-80 flex-shrink-0">
-            <div className="relative border-[1px] border-dashed border-gray-300 rounded-[32px] h-48 flex flex-col items-center justify-center">
+          {/* Top 区域 */}
+          <div className="mx-6 mt-[4vh] opacity-80 flex-shrink-0 h-[22vh] max-h-[25vh]">
+            <div className="relative border-[1px] border-dashed border-gray-300 rounded-[32px] w-full h-full flex flex-col items-center justify-center">
               <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-[1px] bg-gray-400"></div>
               <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-[1px] bg-gray-400"></div>
               <div className="absolute top-1/2 left-0 -translate-x-1/2 -translate-y-1/2 w-[1px] h-4 bg-gray-400"></div>
               <div className="absolute top-1/2 right-0 translate-x-1/2 -translate-y-1/2 w-[1px] h-4 bg-gray-400"></div>
               
-              <div className="w-[66px] h-[46px] bg-black/5 rounded-md flex items-center justify-center backdrop-blur-sm -mt-2">
+              <div className="w-[15vw] max-w-[66px] aspect-[1.4] bg-black/5 rounded-md flex items-center justify-center backdrop-blur-sm -mt-2">
                 <Camera size={26} strokeWidth={1} className="text-gray-400" />
               </div>
               
-              <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-14 h-14 bg-white/80 backdrop-blur rounded-full border border-gray-200 shadow-sm flex items-center justify-center">
+              <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 w-[14vw] max-w-[56px] aspect-square bg-white/80 backdrop-blur rounded-full border border-gray-200 shadow-sm flex items-center justify-center">
                 <User size={26} strokeWidth={1} className="text-gray-400" />
               </div>
             </div>
           </div>
 
-          {/* Central Dashboard */}
-          <div className="mt-8 px-8 pb-1 flex-shrink-0">
-            <div className="flex justify-between items-end">
-              <div className="flex flex-col">
-                <CurrentTime className="text-[44px] leading-none font-normal text-gray-700 tracking-tight" />
-                <span className="text-[11px] text-gray-400 mt-1.5 font-light tracking-wide uppercase"><CurrentTime format="date" /> 四月十五</span>
+          {/* Middle 区域 */}
+          <div className="flex-1 flex flex-col justify-evenly min-h-0 px-6 mt-[2vh]">
+            {/* Central Dashboard */}
+            <div className="flex-shrink-0 px-2">
+              <div className="flex justify-between items-end">
+                <div className="flex flex-col">
+                  <CurrentTime className="text-[clamp(2rem,8vw,2.75rem)] leading-none font-normal text-gray-700 tracking-tight" />
+                  <span className="text-[clamp(9px,2.5vw,10px)] text-gray-400 mt-1.5 font-light tracking-wide uppercase"><CurrentTime format="date" /> 四月十五</span>
+                </div>
+                
+                <div className="flex flex-col items-center pb-0.5">
+                  <span className="text-[clamp(12px,3.5vw,14px)] text-gray-800 tracking-widest font-medium">你的名字</span>
+                  <span className="text-[clamp(9px,2.5vw,10px)] text-gray-400 mt-1 font-light tracking-wider">@yourID</span>
+                </div>
+                
+                <div className="flex flex-col items-end pb-1.5">
+                  <span className="text-[clamp(10px,3vw,12px)] text-gray-600 font-light tracking-widest">小雨 19°</span>
+                </div>
               </div>
               
-              <div className="flex flex-col items-center pb-0.5">
-                <span className="text-[17px] text-gray-800 tracking-widest font-medium">你的名字</span>
-                <span className="text-[11px] text-gray-400 mt-1 font-light tracking-wider">@yourID</span>
+              <div className="mt-[2vh] text-center">
+                <p className="text-[clamp(9px,2.5vw,11px)] text-gray-500 font-light tracking-widest">
+                  淅淅沥沥的潮湿水汽，落在指尖是雨。
+                </p>
               </div>
               
-              <div className="flex flex-col items-end pb-1.5">
-                <span className="text-[15px] text-gray-600 font-light tracking-widest">小雨 19°</span>
+              <div className="mt-1.5 flex items-center justify-center gap-1.5 text-[clamp(9px,2.5vw,10px)] text-gray-400">
+                <MapPin size={10} strokeWidth={2} />
+                <span className="tracking-widest">林</span>
               </div>
             </div>
-            
-            <div className="mt-4 text-center">
-              <p className="text-[13px] text-gray-500 font-light tracking-widest">
-                淅淅沥沥的潮湿水汽，落在指尖是雨。
-              </p>
-            </div>
-            
-            <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
-              <MapPin size={11} strokeWidth={2} />
-              <span className="tracking-widest">林</span>
-            </div>
-          </div>
 
-          {/* App Grid Layer */}
-          <div className="mt-8 px-6 flex-1 flex flex-col justify-start">
-            <div className="grid grid-cols-4 gap-y-7 gap-x-2">
-              {/* Row 1 & 2: Main Widget & Small Apps */}
-              <div className="col-span-2 row-span-2 mr-3">
-                <div className="h-full min-h-[174px] bg-white/50 backdrop-blur-md rounded-[32px] p-5 border border-white/80 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] flex flex-col relative overflow-hidden">
-                  <div className="absolute inset-0 bg-gradient-to-br from-[#FFF0F5]/50 to-transparent"></div>
-                  <div className="relative z-10 flex flex-col h-full">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-8 h-8 rounded-full border border-gray-100 bg-white/80 flex items-center justify-center shadow-[0_2px_4px_rgba(0,0,0,0.02)]">
-                        <User size={16} strokeWidth={1.5} className="text-gray-400" />
+            {/* App Grid Layer */}
+            <div className="flex-shrink-0 mt-[2vh]">
+              <div className="flex flex-col gap-[3vh] px-2">
+                {/* Row 1 & 2 Wrapper */}
+                <div className="flex w-full items-stretch justify-between">
+                  {/* Left: Main Widget (Snow card) */}
+                  <div className="w-[48%] flex relative">
+                    <div className="w-full h-full max-h-[140px] sm:max-h-[20vh] min-h-0 bg-white/50 backdrop-blur-md rounded-[32px] p-4 border border-white/80 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.04)] flex flex-col relative overflow-hidden">
+                      <div className="absolute inset-0 bg-gradient-to-br from-[#FFF0F5]/50 to-transparent"></div>
+                      <div className="relative z-10 flex flex-col h-full justify-between">
+                        <div className="flex items-center gap-3 mb-2">
+                          <div className="w-[8vw] max-w-[32px] aspect-square rounded-[20%] border border-gray-100 bg-white/80 flex items-center justify-center shadow-[0_2px_4px_rgba(0,0,0,0.02)] shrink-0">
+                            <User size={16} strokeWidth={1.5} className="text-gray-400" />
+                          </div>
+                          <span className="font-light text-gray-700 text-[clamp(11px,3.5vw,13px)] tracking-widest italic leading-tight">Snow</span>
+                        </div>
+                        <div className="flex flex-col gap-1.5 relative z-[100] mt-auto">
+                          <div className="text-[clamp(10px,3vw,11px)] font-light text-gray-500 border-b border-dashed border-gray-200 pb-[2px] italic truncate">Not yesterday I learne...</div>
+                          <div className="text-[clamp(10px,3vw,11px)] font-light text-gray-500 border-b border-dashed border-gray-200 pb-[2px] italic truncate">The love of bare Nove...</div>
+                          <div className="text-[clamp(10px,3vw,11px)] font-light text-gray-500 italic truncate pt-[1px]">Before the coming of t...</div>
+                        </div>
                       </div>
-                      <span className="font-light text-gray-700 text-[13px] tracking-widest italic">Snow</span>
                     </div>
-                    <div className="flex flex-col gap-3.5 flex-1 justify-end pb-2">
-                      <div className="text-[11px] font-light text-gray-500 border-b border-dashed border-gray-200 pb-[6px] italic truncate">Not yesterday I learne...</div>
-                      <div className="text-[11px] font-light text-gray-500 border-b border-dashed border-gray-200 pb-[6px] italic truncate">The love of bare Nove...</div>
-                      <div className="text-[11px] font-light text-gray-500 italic truncate pt-[2px]">Before the coming of t...</div>
+                  </div>
+                  
+                  {/* Right: Small Apps (2x2 grid simulated with Flex) */}
+                  <div className="w-[48%] flex flex-col justify-between">
+                    <div className="flex items-center justify-around w-full">
+                      <AppIcon icon={<Crosshair size={24} strokeWidth={1.2} />} label="天气" />
+                      <AppIcon icon={<PanelTop size={24} strokeWidth={1.2} />} label="日历" />
+                    </div>
+                    <div className="flex items-center justify-around w-full mt-[3vh]">
+                      <AppIcon onClick={() => setCurrentScreen('wechat')} icon={<IconChat />} label="微信" />
+                      <AppIcon onClick={() => setCurrentScreen('huaji')} icon={<Focus size={24} strokeWidth={1.2} />} label="花集" />
                     </div>
                   </div>
                 </div>
-              </div>
-              <div className="col-span-1 flex justify-center"><AppIcon icon={<Crosshair size={24} strokeWidth={1.2} />} label="天气" /></div>
-              <div className="col-span-1 flex justify-center"><AppIcon icon={<PanelTop size={24} strokeWidth={1.2} />} label="日历" /></div>
-              
-              <div className="col-span-1 flex justify-center"><AppIcon onClick={() => setCurrentScreen('wechat')} icon={<IconChat />} label="微信" /></div>
-              <div className="col-span-1 flex justify-center"><AppIcon onClick={() => setCurrentScreen('huaji')} icon={<Focus size={24} strokeWidth={1.2} />} label="花集" /></div>
 
-              {/* Row 3 */}
-              <div className="col-span-1 flex justify-center"><AppIcon onClick={() => setCurrentScreen('worldbook')} icon={<Columns size={24} strokeWidth={1.2} />} label="世界书" /></div>
-              <div className="col-span-1 flex justify-center"><AppIcon icon={<Smartphone size={24} strokeWidth={1.2} />} label="查手机" /></div>
-              
-              {/* Decorative Section */}
-              <div className="col-span-2 flex items-center justify-end px-2">
-                <div className="relative w-full h-full opacity-60 mt-4 pr-3">
-                  <div className="absolute right-12 top-0 flex gap-6 text-gray-400">
-                    <Snowflake size={12} strokeWidth={1.2} className="origin-center rotate-45" />
-                    <Snowflake size={16} strokeWidth={1.2} className="mt-7 origin-center rotate-[30deg]" />
-                    <Snowflake size={10} strokeWidth={1.2} className="mt-2 -ml-3" />
+                {/* Row 3 */}
+                <div className="flex items-center justify-between w-full">
+                  <div className="w-[48%] flex items-center justify-around">
+                    <AppIcon onClick={() => setCurrentScreen('worldbook')} icon={<Columns size={24} strokeWidth={1.2} />} label="世界书" />
+                    <AppIcon icon={<Smartphone size={24} strokeWidth={1.2} />} label="查手机" />
                   </div>
                   
-                  <div className="absolute right-4 bottom-3 h-[42px] w-6 border-l border-b border-r border-gray-400 rounded-b-md rotate-[12deg] bg-white/10 flex flex-col justify-end pb-1 items-center">
-                    <div className="w-[10px] h-2 absolute -top-2 border-l border-r border-t border-gray-400 rounded-t-sm"></div>
-                    <div className="w-4 h-2 border-t border-b border-gray-400/50 rounded-sm opacity-60 mt-2"></div>
-                  </div>
-                  
-                  <div className="absolute -bottom-1 right-0 w-36 h-px bg-gray-300">
-                    <div className="absolute -top-1.5 left-5 w-14 h-px bg-gray-300"></div>
-                    <div className="absolute -top-3 right-6 w-8 h-px bg-gray-300"></div>
+                  {/* Decorative Section */}
+                  <div className="w-[48%] flex items-center justify-end px-2">
+                    <div className="relative w-full h-[6vh] opacity-60 pr-3">
+                      <div className="absolute right-12 top-0 flex gap-6 text-gray-400">
+                        <Snowflake size={12} strokeWidth={1.2} className="origin-center rotate-45" />
+                        <Snowflake size={16} strokeWidth={1.2} className="mt-[3vh] origin-center rotate-[30deg]" />
+                        <Snowflake size={10} strokeWidth={1.2} className="mt-1 -ml-3" />
+                      </div>
+                      
+                      <div className="absolute right-4 bottom-1 h-full max-h-[4vh] w-[4vw] max-w-[24px] border-l border-b border-r border-gray-400 rounded-b-md rotate-[12deg] bg-white/10 flex flex-col justify-end pb-1 items-center">
+                        <div className="w-[10px] h-2 absolute -top-2 border-l border-r border-t border-gray-400 rounded-t-sm"></div>
+                        <div className="w-4 h-2 border-t border-b border-gray-400/50 rounded-sm opacity-60 mt-2"></div>
+                      </div>
+                      
+                      <div className="absolute -bottom-1 right-0 w-[30vw] max-w-[144px] h-px bg-gray-300">
+                        <div className="absolute -top-[0.6vh] left-5 w-[14vw] max-w-[56px] h-px bg-gray-300"></div>
+                        <div className="absolute -top-[1.2vh] right-6 w-[8vw] max-w-[32px] h-px bg-gray-300"></div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -375,16 +454,16 @@ export default function App() {
           </div>
 
           {/* Bottom Dock */}
-          <div className="mt-12 flex-shrink-0">
-            <div className="flex justify-center gap-2 mb-6">
-              <div className="w-[22px] h-[5px] bg-gray-600 rounded-full"></div>
-              <div className="w-[6px] h-[5px] bg-gray-300 rounded-full"></div>
+          <div className="h-[10vh] min-h-[80px] flex-shrink-0 flex flex-col justify-end pb-[env(safe-area-inset-bottom,2vh)] relative z-20">
+            <div className="flex justify-center gap-2 mb-[1.5vh]">
+              <div className="w-[6vw] max-w-[22px] h-[5px] bg-gray-600 rounded-full"></div>
+              <div className="w-[1.5vw] max-w-[6px] h-[5px] bg-gray-300 rounded-full"></div>
             </div>
 
-            <div className="px-7 grid grid-cols-3 gap-4 pb-12 sm:pb-8">
-              <div className="flex justify-center"><AppIcon onClick={() => setCurrentScreen('settings')} icon={<Target size={24} strokeWidth={1.2} />} label="设置" /></div>
-              <div className="flex justify-center"><AppIcon icon={<span className="text-[24px] leading-none font-medium text-gray-700 block pt-0.5 -ml-[1px]">A</span>} label="字体" /></div>
-              <div className="flex justify-center"><AppIcon icon={<Disc size={24} strokeWidth={1.2} />} label="主题" /></div>
+            <div className="px-5 flex justify-around items-center w-full">
+              <AppIcon onClick={() => setCurrentScreen('settings')} icon={<Target size={24} strokeWidth={1.2} />} label="设置" />
+              <AppIcon icon={<span className="text-[24px] leading-none font-medium text-gray-700 block pt-0.5 -ml-[1px]">A</span>} label="字体" />
+              <AppIcon icon={<Disc size={24} strokeWidth={1.2} />} label="主题" />
             </div>
           </div>
 

@@ -125,6 +125,38 @@ ${myProfile.nsfw ? 'NSFW相关：' + myProfile.nsfw : ''}`;
 
     result.userPersonaInfo = userWechatInfo + userCoreInfo;
 
+    // === 3. 处理世界书 ===
+    let worldbookResult = '';
+    try {
+        const savedBooks = localStorage.getItem('os_worldbooks');
+        if (savedBooks && recentMessages.length > 0) {
+            const books = JSON.parse(savedBooks);
+            const recentTexts = recentMessages.filter(m => m.text).map(m => m.text.toLowerCase()).join(' ');
+            
+            books.forEach((wb: any) => {
+                if (wb.editMode === 'simple') {
+                     // 简单模式：内容始终注入AI
+                     if (wb.content && wb.content.trim()) {
+                         worldbookResult += `\n[${wb.name}]: ${wb.content}`;
+                     }
+                } else if (wb.entries && wb.entries.length > 0) {
+                    wb.entries.forEach((entry: any) => {
+                        const keys = entry.keys.split(',').map((k: string) => k.trim().toLowerCase()).filter((k: string) => k);
+                        if (keys.some((k: string) => recentTexts.includes(k))) {
+                            worldbookResult += `\n[${wb.name}] - ${entry.keys}: ${entry.content}`;
+                        }
+                    });
+                }
+            });
+        }
+    } catch (e) {
+        console.warn('读取世界书失败:', e);
+    }
+    
+    if (worldbookResult) {
+        result.worldbookContent = `\n【相关世界书知识库】此部分代表背景知识：\n${worldbookResult}`;
+    }
+
     // 拼装完整系统提示词
     const promptIntro = `你现在正在进行一场沉浸式的角色扮演。请你完全进入以下设定的角色，忘掉你是AI语言模型。你有着独立的思想、生活状态和真实的人性，请根据以下为你构建的完整身份信息、所处地理位置及天气情况，以符合该人设的语气、性格和行为逻辑与我互动：\n`;
     
@@ -133,7 +165,7 @@ ${myProfile.nsfw ? 'NSFW相关：' + myProfile.nsfw : ''}`;
 2. 结合你所处的地理位置和天气信息，你可以自然地在对话中表现出对天气的感知或地域特色。
 3. 严格遵循你与对方设定的“关系”及“沟通风格”，绝不跳脱角色。`;
 
-    result.aiPersonaInfo = promptIntro + aiWechatInfo + aiCoreInfo + aiLocationInfo + aiWeatherInfo + roleplayInstruction;
+    result.aiPersonaInfo = promptIntro + aiWechatInfo + aiCoreInfo + aiLocationInfo + aiWeatherInfo + result.worldbookContent + roleplayInstruction;
 
     return result;
 }

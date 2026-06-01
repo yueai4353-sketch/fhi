@@ -52,14 +52,14 @@ export const IconChat = () => (
 
 export function AppIcon({ icon, label, onClick, className = "" }: { icon: React.ReactNode, label: string, onClick?: () => void, className?: string }) {
   return (
-    <div onClick={onClick} className={`flex flex-col items-center gap-2 ${className}`}>
-      <div className="w-[60px] h-[60px] rounded-[20px] bg-white/50 backdrop-blur-md shadow-[0_4px_16px_-4px_rgba(0,0,0,0.04)] border border-white/80 flex items-center justify-center text-gray-700 relative overflow-hidden transition-transform active:scale-95 cursor-pointer">
+    <div onClick={onClick} className={`flex flex-col items-center gap-1.5 w-[12vw] max-w-[48px] mx-auto ${className}`}>
+      <div className="w-full aspect-square rounded-[20%] bg-white/50 backdrop-blur-md shadow-[0_4px_16px_-4px_rgba(0,0,0,0.04)] border border-white/80 flex items-center justify-center text-gray-700 relative overflow-hidden transition-transform active:scale-95 cursor-pointer shrink-0">
         <div className="absolute inset-0 bg-gradient-to-br from-white/80 to-transparent"></div>
         <div className="relative z-10 flex items-center justify-center">
           {icon}
         </div>
       </div>
-      <span className="text-[11px] text-gray-600 font-light tracking-widest">{label}</span>
+      <span className="text-[11px] text-gray-600 font-light tracking-widest whitespace-nowrap">{label}</span>
     </div>
   );
 }
