@@ -148,7 +148,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-neutral-50 flex justify-center">
+    <div className="h-[100dvh] w-full bg-neutral-50 flex justify-center overflow-hidden">
       {/* Global Toast */}
       {globalToast && (
         <div className="fixed top-12 left-1/2 -translate-x-1/2 bg-gray-800/95 backdrop-blur text-white px-5 py-3 rounded-full text-[14px] font-medium shadow-xl z-[100] transition-opacity duration-300">
@@ -157,7 +157,7 @@ export default function App() {
       )}
 
       {/* OS Container */}
-      <div className="relative w-full max-w-[420px] min-h-screen bg-gradient-to-b from-[#fdfcfc] via-[#FFF0F5] to-[#f8f9fa] overflow-hidden shadow-[0_0_40px_rgba(0,0,0,0.05)] sm:border-x sm:border-white">
+      <div className="relative w-full max-w-[420px] h-full flex flex-col bg-gradient-to-b from-[#fdfcfc] via-[#FFF0F5] to-[#f8f9fa] overflow-hidden shadow-[0_0_40px_rgba(0,0,0,0.05)] sm:border-x sm:border-white">
         
         <AnimatePresence>
           {currentScreen === 'settings' && (
@@ -257,7 +257,7 @@ export default function App() {
         <BackgroundLines />
 
         {/* Scrollable Screen Content */}
-        <div className="h-full w-full overflow-y-auto no-scrollbar relative z-10 flex flex-col min-h-screen">
+        <div className="flex-1 w-full overflow-y-auto no-scrollbar relative z-10 flex flex-col">
           
           {/* Status Bar */}
           <div className="flex justify-between items-center px-7 pt-4 text-[13px] font-medium text-gray-800">
